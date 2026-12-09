@@ -54,9 +54,11 @@ async function chapter(code, c) {
   catch { app.innerHTML = `<p class="loading">${esc(b.name)} ${c} didn't load. Check the connection and reload the page.</p>`; return; }
   const lang = b.testament === "OT" ? "Hebrew" : "Greek";
   let html = `<h1><a href="#/${code}" style="text-decoration:none">${esc(b.name)}</a> ${c}</h1><p class="sub">${D.jst ? "Joseph Smith Translation, with JST verse numbers" : "King James Version · readings from other translations beneath"}</p>`;
-  for (const [n, text] of D.v) html += verseHTML(n, text, D.a[n] || [], !!D.w[n]);
-  const hasAlts = Object.keys(D.a).length;
+  const M = D.m || {};
+  for (const [n, text] of D.v) html += verseHTML(n, text, D.a[n] || [], !!D.w[n], M[n] || []);
+  const hasAlts = Object.keys(D.a).length, hasHl = Object.keys(M).length;
   html += `<div class="note">
+    ${hasHl ? `<div><span class="hl">Highlighted</span> words meant something different in 1611 than they usually do today. Tap one to see what it meant then.</div>` : ""}
     ${hasAlts ? `<div><span class="a">Red italic</span> under a word: another translation reads it differently. Tap it to see which ones. A + means words added before that word.</div>` : ""}
     <div>Tap a verse number to see the ${lang}, word by word, in English letters with Strong's definitions. For more, use an interlinear Bible.</div>
   </div>`;
@@ -66,8 +68,15 @@ async function chapter(code, c) {
   window.scrollTo(0, 0);
 }
 
-function verseHTML(n, text, alts, hasWords) {
+function verseHTML(n, text, alts, hasWords, shifts) {
   const toks = text.split(/\s+/);
+  /* Then-versus-now: a word whose 1611 meaning differs from today's gets a highlight; tapping it shows the old meaning. */
+  const shift = {};
+  shifts.forEach(m => m[0].forEach(f => { shift[f] = m; }));
+  const word = t => {
+    const m = shift[t.toLowerCase().replace(/’/g, "'").replace(/^[^a-z']+|[^a-z']+$/g, "").replace(/^'+|'+$/g, "")];
+    return m ? `<span class="hl" tabindex="0" role="button" data-then="${esc(m[1])}" data-now="${esc(m[2])}">${esc(t)}</span>` : esc(t);
+  };
   const starts = {};
   alts.forEach(a => {
     const [s, e] = a.pos;
@@ -83,9 +92,9 @@ function verseHTML(n, text, alts, hasWords) {
     if (here) {
       let end = Math.max(...here.map(a => a.pos[1]));
       for (let j = i + 1; j < end; j++) (starts[j] || []).forEach(a => { here.push(a); end = Math.max(end, a.pos[1]); });
-      html += `<span class="g">${toks.slice(i, end).map(esc).join(" ")}${here.map(alt).join("")}</span> `;
+      html += `<span class="g">${toks.slice(i, end).map(word).join(" ")}${here.map(alt).join("")}</span> `;
       i = end;
-    } else { html += esc(toks[i]) + " "; i++; }
+    } else { html += word(toks[i]) + " "; i++; }
   }
   return `<p class="v" data-v="${n}">${html}</p>`;
 }
@@ -122,6 +131,14 @@ function showSources(el) {
   if (old && old.dataset.for === text) return;
   const box = document.createElement("div"); box.className = "pop"; box.dataset.for = text; box.textContent = "Reads this way: " + text; p.after(box);
 }
+function showMeaning(el) {
+  const p = el.closest(".v"), old = under(p, "pop"), key = "m:" + el.textContent;
+  if (old) old.remove();
+  if (old && old.dataset.for === key) return;
+  const box = document.createElement("div"); box.className = "pop"; box.dataset.for = key;
+  box.textContent = `“${el.textContent.replace(/[^A-Za-z’']/g, "")}” here means: ${el.dataset.then}.` + (el.dataset.now ? ` Not: ${el.dataset.now}.` : "");
+  p.after(box);
+}
 async function showWords(el) {
   const p = el.closest(".v"), old = under(p, "words");
   if (old) { old.remove(); return; }
@@ -138,9 +155,10 @@ async function showWords(el) {
 document.addEventListener("click", e => {
   const n = e.target.closest(".n[data-v]"); if (n) return showWords(n);
   const a = e.target.closest(".a[data-src]"); if (a) return showSources(a);
+  const h = e.target.closest(".hl[data-then]"); if (h) return showMeaning(h);
 });
 document.addEventListener("keydown", e => {
-  if ((e.key === "Enter" || e.key === " ") && e.target.matches(".a, .n[data-v]")) { e.preventDefault(); e.target.click(); }
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches(".a, .n[data-v], .hl[data-then]")) { e.preventDefault(); e.target.click(); }
 });
 addEventListener("resize", () => fit());
 
